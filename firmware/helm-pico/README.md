@@ -195,6 +195,36 @@ CMake options: `-DPICO_BOARD=pico` targets an original RP2040 Pico (see
 below); `-DVANCHOR_REQUIRE_CRC=0` builds the CRC-tolerant bench variant
 (this is a real cache option wired to the compiler — no CXX_FLAGS tricks).
 
+## Driving an RC-style ESC instead of an H-bridge (thrust)
+
+The thrust output has two runtime-selectable modes (same UF2, no rebuild):
+
+| `thr.out_mode` | Output on the thrust RPWM pin (GP12) | For |
+|---|---|---|
+| `0` (default) | H-bridge duty PWM on RPWM/LPWM | BTS7960 / IBT-2 / BTN8982 |
+| `1` | RC servo pulse, 1000–2000 µs at 50 Hz | "ESC"-style DC drivers with a 3-wire servo input |
+
+In ESC mode connect only **GP12 → signal** and **GND → GND**. Do **not**
+connect the ESC's red +5 V BEC wire to the Pico. LPWM/EN pins are unused.
+The full safety chain (slew, reverse dead-time, watchdog failsafe) is
+identical in both modes; failsafe renders as the RC idle pulse (neutral for
+bidirectional, minimum for forward-only), never a dropped signal.
+
+Switch modes over the serial console (USB, any serial monitor, e.g. the
+Arduino IDE one, line ending "Both NL & CR") — CRCs precomputed:
+
+```
+CONFW thr.out_mode 1*70        switch to ESC pulse output (persists)
+CONFW thr.out_mode 0*77        back to H-bridge (persists)
+CONFW thr.esc_rev 0*38         forward-only ESC (idle = minimum pulse)
+CONFW thr.esc_rev 1*3F         bidirectional ESC (idle = neutral, default)
+INFO*58                        shows the active mode ("thr_out esc/hbridge")
+```
+
+Pulse endpoints are tunable too (`thr.esc_min_us`, `thr.esc_max_us`,
+defaults 1000/2000). BENCH-VERIFY: the pulse mapping is host-tested, but no real ESC
+has been driven yet; first hardware validation pending.
+
 ## Bare Pico / DIY build (no vanchor PCB)
 
 ![Wiring diagram: Pico 2 with two BTS7960 drivers, AS5600 encoder and optional hall sensor](docs/wiring/helm-wiring.png)

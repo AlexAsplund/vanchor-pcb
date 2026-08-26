@@ -101,6 +101,26 @@ static inline float thrustFreqHzForAmps(float amps) {
 }
 
 // ------------------------------------------------------------------------ //
+// Thrust output rendering: (magnitude, dir) -> RC servo pulse width
+// ------------------------------------------------------------------------ //
+// Pure so the host tests cover it. The ThrustGate's slew/dead-time/failsafe
+// output maps to a pulse: bidirectional ESCs idle at the midpoint ("neutral")
+// and span outward; forward-only ESCs idle at esc_min and ignore reverse
+// (the gate's dead-time still prevents any abrupt neutral-crossing).
+static inline float escPulseUs(const HelmConfig &cfg, float mag, int8_t dir) {
+  if (mag < 0.0f) mag = 0.0f;
+  if (mag > 1.0f) mag = 1.0f;
+  if (cfg.escRev >= 0.5f) {
+    float neutral = 0.5f * (cfg.escMinUs + cfg.escMaxUs);
+    if (mag <= 0.0f) return neutral;
+    if (dir > 0) return neutral + mag * (cfg.escMaxUs - neutral);
+    return neutral - mag * (neutral - cfg.escMinUs);
+  }
+  if (dir < 0) return cfg.escMinUs;    // fwd-only ESC: reverse renders as stop
+  return cfg.escMinUs + mag * (cfg.escMaxUs - cfg.escMinUs);
+}
+
+// ------------------------------------------------------------------------ //
 // AS5600 raw counts -> continuous angle (multi-turn unwrap)
 // ------------------------------------------------------------------------ //
 struct EncoderUnwrap {

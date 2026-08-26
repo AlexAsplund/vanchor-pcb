@@ -426,4 +426,27 @@ int main() {
     vanchorAppendCrc(tight, sizeof tight);
     CHECK(tight[0] == '\0', "AppendCrc shipped a CRC-less line");
   }
+
+  // ---- ESC pulse rendering (thr.out_mode 1) ---------------------------- //
+  {
+    HelmConfig c;             // defaults: 1000/2000 us, bidirectional
+    // Bidirectional: zero -> neutral 1500, full F -> 2000, full R -> 1000.
+    CHECK(escPulseUs(c, 0.0f, +1) == 1500.0f, "bidir zero must be neutral");
+    CHECK(escPulseUs(c, 1.0f, +1) == 2000.0f, "bidir full fwd");
+    CHECK(escPulseUs(c, 1.0f, -1) == 1000.0f, "bidir full rev");
+    CHECK(escPulseUs(c, 0.5f, -1) == 1250.0f, "bidir half rev");
+    // Out-of-range magnitudes clamp -- a corrupted gate value must never
+    // render a pulse outside the configured span.
+    CHECK(escPulseUs(c, 7.0f, +1) == 2000.0f, "mag clamps high");
+    CHECK(escPulseUs(c, -3.0f, +1) == 1500.0f, "mag clamps low -> neutral");
+    // Forward-only ESC: zero/reverse both render as MIN (stop).
+    c.escRev = 0.0f;
+    CHECK(escPulseUs(c, 0.0f, +1) == 1000.0f, "fwdonly zero is min");
+    CHECK(escPulseUs(c, 1.0f, +1) == 2000.0f, "fwdonly full");
+    CHECK(escPulseUs(c, 1.0f, -1) == 1000.0f, "fwdonly reverse renders stop");
+    // Asymmetric span honors both ends.
+    c.escRev = 1.0f; c.escMinUs = 1100.0f; c.escMaxUs = 1900.0f;
+    CHECK(escPulseUs(c, 0.0f, +1) == 1500.0f, "asym neutral is midpoint");
+    CHECK(escPulseUs(c, 1.0f, -1) == 1100.0f, "asym full rev");
+  }
 }

@@ -99,10 +99,42 @@ static void thrustDrive(float mag, int8_t dir) {
   pwm_set_chan_level(g_thrSlice, PWM_CHAN_B, dir < 0 ? lvl : 0);
 }
 
+// ---- thrust output stage (H-bridge duty vs RC servo pulse) ------------- //
+// Mode 0 keeps the historical H-bridge behaviour untouched. Mode 1 retunes
+// the SAME slice to a 1 us tick at 50 Hz and renders the ThrustGate output as
+// a servo pulse on the RPWM pin (LPWM held low; EN pins unused by RC ESCs).
+// The slice is (re)configured only when the active mode changes, so flipping
+// thr.out_mode over CONF takes effect immediately without a reboot.
+static int g_thrActiveMode = -1;   // forces first-call configuration
+static float g_thrFreqHz = 16000.0f;   // H-bridge mode adaptive frequency
+
+static void thrustModeApply(int mode) {
+  if (mode == g_thrActiveMode) return;
+  g_thrActiveMode = mode;
+  if (mode == 1) {
+    // 1 MHz tick -> level IS the pulse width in us; wrap 20000 -> 50 Hz.
+    pwm_set_enabled(g_thrSlice, false);
+    pwm_set_clkdiv(g_thrSlice, (float)clock_get_hz(clk_sys) / 1.0e6f);
+    g_thrWrap = 19999;
+    pwm_set_wrap(g_thrSlice, g_thrWrap);
+    pwm_set_chan_level(g_thrSlice, PWM_CHAN_A, 0);   // no pulse until driven
+    pwm_set_chan_level(g_thrSlice, PWM_CHAN_B, 0);
+    pwm_set_enabled(g_thrSlice, true);
+  } else {
+    pwm_set_enabled(g_thrSlice, false);
+    pwm_set_clkdiv(g_thrSlice, 2.0f);
+    g_thrFreqHz = 16000.0f;
+    g_thrWrap = wrapForHz(g_thrFreqHz);
+    pwm_set_wrap(g_thrSlice, g_thrWrap);
+    pwm_set_chan_level(g_thrSlice, PWM_CHAN_A, 0);
+    pwm_set_chan_level(g_thrSlice, PWM_CHAN_B, 0);
+    pwm_set_enabled(g_thrSlice, true);
+  }
+}
+
 // Current-adaptive thrust PWM frequency (see board.h / driver README).
 // Retunes wrap + level together; only when the schedule moved past the
 // hysteresis band, so it never hunts and any sub-cycle blip is rare.
-static float g_thrFreqHz = 16000.0f;
 static void thrustRetune(float hystA, float amps, float mag, int8_t dir) {
   float ideal = thrustFreqHzForAmps(amps);
   float atNow = thrustFreqHzForAmps(amps + hystA);
@@ -362,8 +394,9 @@ static void handleConf(const char *line, uint32_t nowMs) {
 // feedback parsers ignore them; a bench console reads them directly).
 static void handleInfo(uint32_t nowMs) {
   confReply("I fw %s board helm-4.2 mcu " MCU_NAME, FW_VERSION);
-  confReply("I proto 2.1 crc %d wdog %d", VANCHOR_REQUIRE_CRC,
-            VANCHOR_WATCHDOG_MS);
+  confReply("I proto 2.1 crc %d wdog %d thr_out %s", VANCHOR_REQUIRE_CRC,
+            VANCHOR_WATCHDOG_MS,
+            g_cfg.thrOutMode >= 0.5f ? "esc" : "hbridge");
   confReply("I conf %d keys %d flash %s", CONF_VERSION, CONF_NKEYS,
             g_confLoaded < 0 ? "defaults" : "stored");
   confReply("I i2c 0x%02X v%d active %d", TUN_I2C_ADDR, 1,
@@ -468,6 +501,7 @@ int main() {
 
   pwmPairInit(PIN_SRV_RPWM, PIN_SRV_LPWM, &g_srvSlice, &g_srvWrap, SRV_PWM_HZ);
   pwmPairInit(PIN_THR_RPWM, PIN_THR_LPWM, &g_thrSlice, &g_thrWrap, g_thrFreqHz);
+  g_thrActiveMode = 0;   // pwmPairInit configured H-bridge; remap if stored cfg says ESC
 
   // AS5600 on I2C1 (board has the pull-ups).
   i2c_init(ENC_I2C, ENC_I2C_HZ);
@@ -579,8 +613,20 @@ int main() {
 
     float mag = g_thrust.update(g_cfg, g_wantThrust, g_wantDir, thrustFailsafe,
                                 nowMs, dtS);
-    thrustDrive(mag, g_thrust.appliedDir);
-    thrustRetune(g_cfg.thrHystA, g_thrAmpsFilt, mag, g_thrust.appliedDir);
+    int outMode = (g_cfg.thrOutMode >= 0.5f) ? 1 : 0;
+    thrustModeApply(outMode);
+    if (outMode == 1) {
+      // RC servo pulse: the gate's slewed magnitude renders as pulse width;
+      // failsafe/zero renders as NEUTRAL (bidir) or MIN (fwd-only) -- the RC
+      // idle level, never a dropped signal (some ESCs hold the last command
+      // on signal loss; a valid idle pulse is the reliable stop).
+      float us = escPulseUs(g_cfg, mag, g_thrust.appliedDir);
+      pwm_set_chan_level(g_thrSlice, PWM_CHAN_A, (uint16_t)(us + 0.5f));
+      pwm_set_chan_level(g_thrSlice, PWM_CHAN_B, 0);
+    } else {
+      thrustDrive(mag, g_thrust.appliedDir);
+      thrustRetune(g_cfg.thrHystA, g_thrAmpsFilt, mag, g_thrust.appliedDir);
+    }
 
     int srvPwm = g_steer.update(g_cfg, g_angleDeg, g_feedbackOk, steerFailsafe,
                                 g_srvAmpsFilt, nowMs, dtS);

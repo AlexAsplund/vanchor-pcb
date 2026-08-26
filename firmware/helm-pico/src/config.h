@@ -49,6 +49,15 @@ struct HelmConfig {
   float thrSlew = THR_SLEW_PER_S;
   float thrRevMs = THR_REVERSE_DEADTIME_MS;
   float thrHystA = THR_FREQ_HYST_A;
+  // Thrust OUTPUT stage (runtime-selectable; one UF2 fits every driver):
+  //   0 = H-bridge (RPWM/LPWM duty, BTS7960/IBT-2 style; the default)
+  //   1 = RC servo pulse on the RPWM pin (1000-2000 us at 50 Hz; "ESC" style)
+  // The whole safety chain (slew, reverse dead-time, watchdog) is identical in
+  // both modes -- only the final signal rendering differs.
+  float thrOutMode = 0.0f;
+  float escMinUs = 1000.0f;   // full reverse (bidir) / stop (fwd-only)
+  float escMaxUs = 2000.0f;   // full forward
+  float escRev = 1.0f;        // 1 = bidirectional (neutral = midpoint), 0 = fwd-only
   // analog calibration
   float calThrVpa = THR_IS_V_PER_A;
   float calSrvVpa = SERVO_IS_V_PER_A;
@@ -87,6 +96,11 @@ static const ConfKey CONF_KEYS[] = {
     {"thr.rev_ms",       &HelmConfig::thrRevMs,   300.0f, 10000.0f},
     {"thr.hyst_a",       &HelmConfig::thrHystA,   0.5f,   20.0f},
     {"cal.thr_vpa",      &HelmConfig::calThrVpa,  0.001f, 1.0f},
+    // Appended (append-only table!): thrust output stage selection.
+    {"thr.out_mode",     &HelmConfig::thrOutMode, 0.0f,   1.0f},
+    {"thr.esc_min_us",   &HelmConfig::escMinUs,   500.0f, 1500.0f},
+    {"thr.esc_max_us",   &HelmConfig::escMaxUs,   1500.0f, 2500.0f},
+    {"thr.esc_rev",      &HelmConfig::escRev,     0.0f,   1.0f},
     {"cal.srv_vpa",      &HelmConfig::calSrvVpa,  0.001f, 1.0f},
     {"cal.vbat",         &HelmConfig::calVbat,    1.0f,   30.0f},
 };
