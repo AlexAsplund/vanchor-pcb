@@ -116,8 +116,8 @@ for i, name in enumerate(["SDA", "SCL"]):
     py = ay + 40 + i * 40
     apins[name] = (ax, py); pin(ax - 3, py)
     text(ax + 12, py + 5, name, 14, "#fff", anchor="start", bold=True)
-for j, name in enumerate(["VCC", "GND"]):
-    bx = ax + 60 + j * 110
+for j, name in enumerate(["VCC", "GND", "DIR"]):
+    bx = ax + 45 + j * 75
     apins[name] = (bx, ay + ah)
     parts.append(f'<rect x="{bx-5}" y="{ay+ah-3}" width="10" height="12" fill="#ffd54f" stroke="#333" stroke-width="1"/>')
     text(bx, ay + ah - 12, name, 13, "#fff", bold=True)
@@ -153,6 +153,10 @@ drop(bp["3V3"], RY1, C["v33"]); drop(bp["GND"], RY2, C["gnd"])
 drop(sd["VCC"], RY1, C["v33"]); drop(sd["GND"], RY2, C["gnd"])
 drop(td["VCC"], RY1, C["v33"]); drop(td["GND"], RY2, C["gnd"])
 drop(apins["VCC"], RY1, C["v33"]); drop(apins["GND"], RY2, C["gnd"])
+drop(apins["DIR"], RY2, C["gnd"])
+text(apins["DIR"][0] + 12, ay + ah + 34, "DIR: GND or 3.3V,", 13, "#c62828", anchor="start", bold=True)
+text(apins["DIR"][0] + 12, ay + ah + 52, "never floating. Flip sides", 11.5, "#c62828", anchor="start")
+text(apins["DIR"][0] + 12, ay + ah + 68, "if the steering fights.", 11.5, "#c62828", anchor="start")
 drop(hpins["VCC"], RY1, C["v33"]); drop(hpins["GND"], RY2, C["gnd"])
 text(770, 1125, "Connect every VCC to 3.3 V and every GND together.  The 12 V battery connects ONLY to the two drivers.", 14, "#555")
 
